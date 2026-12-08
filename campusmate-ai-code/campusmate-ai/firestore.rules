@@ -1,0 +1,210 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function getUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return isSignedIn() && getUserRole() == 'admin';
+    }
+
+    function isFaculty() {
+      return isSignedIn() && getUserRole() == 'faculty';
+    }
+
+    function isStudent() {
+      return isSignedIn() && getUserRole() == 'student';
+    }
+
+    // Users collection
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow update: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+      allow delete: if isAdmin();
+    }
+
+    // Academic metadata (departments, subjects, semesters, settings)
+    match /departments/{id} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+    match /subjects/{id} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+    match /semesters/{id} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+    match /settings/{id} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // Study materials & previous year question papers
+    match /materials/{id} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin() || isFaculty();
+    }
+    match /questionPapers/{id} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin() || isFaculty();
+    }
+
+    // Placement records & interview prep
+    match /placements/{id} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+    match /interviewPrep/{id} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // Attendance records
+    match /attendance/{id} {
+      allow read: if isAdmin() || isFaculty() || (isStudent() && resource.data.studentId == request.auth.uid);
+      allow create, update: if isAdmin() || isFaculty();
+      allow delete: if isAdmin();
+    }
+
+    // Semester marks / results
+    match /results/{id} {
+      allow read: if isAdmin() || isFaculty() || (isStudent() && resource.data.studentId == request.auth.uid);
+      allow create, update: if isAdmin() || isFaculty();
+      allow delete: if isAdmin();
+    }
+
+    // Direct teacher messages & doubts
+    match /messages/{id} {
+      allow read: if isAdmin() || (isSignedIn() && (resource.data.studentId == request.auth.uid || resource.data.facultyId == request.auth.uid));
+      allow create: if isSignedIn() && (isStudent() || isFaculty() || isAdmin());
+      allow update: if isAdmin() || (isSignedIn() && (resource.data.studentId == request.auth.uid || resource.data.facultyId == request.auth.uid));
+      allow delete: if isAdmin();
+    }
+
+    // CONFIDENTIAL Faculty Complaints: Strictly Student (own) + Admin ONLY. Faculty NEVER has read access.
+    match /complaints/{id} {
+      allow read: if isAdmin() || (isStudent() && resource.data.studentId == request.auth.uid);
+      allow create: if isStudent() && request.resource.data.studentId == request.auth.uid;
+      allow update, delete: if isAdmin();
+    }
+
+    // AI Doubt Solver chat history per student
+    match /aiChats/{userId} {
+      allow read, write: if isSignedIn() && (request.auth.uid == userId || isAdmin());
+    }
+
+    // Daily Academic Assessments (faculty & admin author; all signed-in users can read)
+    match /assessments/{id} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin() || isFaculty();
+    }
+
+    // Assessment Attempts & Academic Ranking records
+    match /assessmentAttempts/{id} {
+      allow read: if isSignedIn();
+      allow create: if isAdmin() || isFaculty() || (isStudent() && request.resource.data.studentId == request.auth.uid);
+      allow update: if isAdmin() || isFaculty() || (isStudent() && resource.data.studentId == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    // Timetable & Announcements
+    match /timetable/{id} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+    match /announcements/{id} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin() || isFaculty();
+    }
+
+    // Assignments & Student Submissions
+    match /assignments/{id} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin() || isFaculty();
+    }
+    match /assignmentSubmissions/{id} {
+      allow read: if isAdmin() || isFaculty() || (isStudent() && resource.data.studentId == request.auth.uid);
+      allow create: if isStudent() && request.resource.data.studentId == request.auth.uid;
+      allow update: if isAdmin() || isFaculty() || (isStudent() && resource.data.studentId == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+
+    // Appointments & Teacher Feedback
+    match /appointments/{id} {
+      allow read: if isAdmin() || (isSignedIn() && (resource.data.studentId == request.auth.uid || resource.data.facultyId == request.auth.uid));
+      allow create: if isStudent() && request.resource.data.studentId == request.auth.uid;
+      allow update: if isAdmin() || isFaculty() || (isStudent() && resource.data.studentId == request.auth.uid);
+      allow delete: if isAdmin();
+    }
+    match /teacherFeedback/{id} {
+      allow read: if isAdmin() || (isFaculty() && resource.data.facultyId == request.auth.uid) || (isStudent() && resource.data.studentId == request.auth.uid);
+      allow create: if isStudent();
+      allow update, delete: if isAdmin();
+    }
+
+    // Video Lectures & Personal Study Planner
+    match /videoLectures/{id} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isAdmin() || isFaculty();
+    }
+    match /studyPlans/{id} {
+      allow read, write: if isAdmin() || (isSignedIn() && resource.data.studentId == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.studentId == request.auth.uid;
+    }
+
+    // Internships, Job Applications & Student Resumes
+    match /opportunities/{id} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+    match /jobApplications/{id} {
+      allow read: if isAdmin() || (isStudent() && resource.data.studentId == request.auth.uid);
+      allow create: if isStudent() && request.resource.data.studentId == request.auth.uid;
+      allow update, delete: if isAdmin() || (isStudent() && resource.data.studentId == request.auth.uid);
+    }
+    match /resumes/{id} {
+      allow read, write: if isAdmin() || (isSignedIn() && resource.data.studentId == request.auth.uid);
+      allow create: if isSignedIn() && request.resource.data.studentId == request.auth.uid;
+    }
+
+    // Community Forum, Lost & Found, Campus Events
+    match /forumPosts/{id} {
+      allow read, create, update: if isSignedIn();
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.authorId == request.auth.uid);
+    }
+    match /lostFound/{id} {
+      allow read, create, update: if isSignedIn();
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.reportedBy == request.auth.uid);
+    }
+    match /campusEvents/{id} {
+      allow read: if isSignedIn();
+      allow create, delete: if isAdmin() || isFaculty();
+      allow update: if isSignedIn();
+    }
+
+    // Leave Requests, Notifications & Portal Feedback
+    match /leaveRequests/{id} {
+      allow read: if isAdmin() || isFaculty() || (isStudent() && resource.data.studentId == request.auth.uid);
+      allow create: if isStudent() && request.resource.data.studentId == request.auth.uid;
+      allow update: if isAdmin() || isFaculty();
+      allow delete: if isAdmin();
+    }
+    match /notifications/{id} {
+      allow read, create, update: if isSignedIn();
+      allow delete: if isAdmin();
+    }
+    match /portalFeedback/{id} {
+      allow read: if isAdmin() || (isSignedIn() && resource.data.userId == request.auth.uid);
+      allow create: if isSignedIn();
+      allow update, delete: if isAdmin();
+    }
+  }
+}
